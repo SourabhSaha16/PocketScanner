@@ -96,6 +96,7 @@ fun LibraryScreen(
     onOpenDocument: (String) -> Unit,
     onOpenReview: (String) -> Unit,
 ) {
+    com.example.pocketscanner.ui.theme.FollowSystemBars()
     val container = rememberContainer()
     val vm: LibraryViewModel = viewModel(factory = viewModelFactory { initializer { LibraryViewModel(container) } })
     val docs by vm.documents.collectAsStateWithLifecycle()

@@ -64,34 +64,47 @@ private val TableScheme = darkColorScheme(
     onSecondaryContainer = Color(0xFFDCE3FF),
 )
 
+/**
+ * Sets the status/navigation bar icon style explicitly for the screen being shown. Each screen sets
+ * its own value (rather than restoring the previous one on exit), so navigating between a light
+ * screen and a dark one can never leave the wrong style behind.
+ */
+@Composable
+private fun SystemBarIcons(darkIcons: Boolean) {
+    val view = LocalView.current
+    if (!view.isInEditMode) {
+        DisposableEffect(darkIcons) {
+            val window = (view.context as? Activity)?.window
+            window?.let {
+                val controller = WindowCompat.getInsetsController(it, view)
+                controller.isAppearanceLightStatusBars = darkIcons
+                controller.isAppearanceLightNavigationBars = darkIcons
+            }
+            onDispose { }
+        }
+    }
+}
+
 @Composable
 fun PocketScannerTheme(content: @Composable () -> Unit) {
-    val scheme = if (isSystemInDarkTheme()) DarkScheme else LightScheme
+    val dark = isSystemInDarkTheme()
+    val scheme = if (dark) DarkScheme else LightScheme
+    SystemBarIcons(darkIcons = !dark)
     MaterialTheme(colorScheme = scheme) {
         // Text and icons outside a Surface/Scaffold must still follow the theme (dark mode).
         CompositionLocalProvider(LocalContentColor provides scheme.onBackground, content = content)
     }
 }
 
+/** Camera, Review and Editor are dark in every system theme, so their bar icons are always light. */
 @Composable
 fun LightTableTheme(content: @Composable () -> Unit) {
-    // These screens are dark in every system theme, so the status/navigation icons must be light.
-    val view = LocalView.current
-    if (!view.isInEditMode) {
-        DisposableEffect(Unit) {
-            val window = (view.context as? Activity)?.window
-            val controller = window?.let { WindowCompat.getInsetsController(it, view) }
-            val prevStatus = controller?.isAppearanceLightStatusBars
-            val prevNav = controller?.isAppearanceLightNavigationBars
-            controller?.isAppearanceLightStatusBars = false
-            controller?.isAppearanceLightNavigationBars = false
-            onDispose {
-                prevStatus?.let { controller.isAppearanceLightStatusBars = it }
-                prevNav?.let { controller.isAppearanceLightNavigationBars = it }
-            }
-        }
-    }
+    SystemBarIcons(darkIcons = false)
     MaterialTheme(colorScheme = TableScheme) {
         CompositionLocalProvider(LocalContentColor provides TableScheme.onBackground, content = content)
     }
 }
+
+/** Call at the top of the light (Library and Document) screens so returning from a dark screen restores dark icons. */
+@Composable
+fun FollowSystemBars() = SystemBarIcons(darkIcons = !isSystemInDarkTheme())

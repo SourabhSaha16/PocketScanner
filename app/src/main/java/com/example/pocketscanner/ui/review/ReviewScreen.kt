@@ -119,7 +119,7 @@ fun ReviewScreen(
             }
 
             if (current != null) {
-                if (current.needsCrop()) {
+                if (current.version > 0 && current.needsCrop()) {
                     Text(
                         "Couldn't find the page edges. Adjust the corners.",
                         color = Color(0xFFFFD27A), modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),

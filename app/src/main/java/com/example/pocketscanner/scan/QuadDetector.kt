@@ -209,18 +209,4 @@ object QuadDetector {
         return Geometry.polygonArea(pts)
     }
 
-    /** Variance of the Laplacian: a standard sharpness measure. Higher means sharper. */
-    fun sharpness(gray: Mat): Double {
-        val lap = Mat()
-        val mean = org.opencv.core.MatOfDouble()
-        val std = org.opencv.core.MatOfDouble()
-        try {
-            Imgproc.Laplacian(gray, lap, org.opencv.core.CvType.CV_16S)
-            Core.meanStdDev(lap, mean, std)
-            val s = std.toArray().firstOrNull() ?: 0.0
-            return s * s
-        } finally {
-            lap.release(); mean.release(); std.release()
-        }
-    }
 }
