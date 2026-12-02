@@ -22,7 +22,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Crop
+import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.RotateRight
@@ -30,6 +30,9 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -50,6 +53,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -58,8 +62,8 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.pocketscanner.data.db.PageEntity
 import com.example.pocketscanner.scan.PageFilter
 import com.example.pocketscanner.scan.Quad
-import com.example.pocketscanner.scan.ToneCurves
 import com.example.pocketscanner.ui.common.rememberContainer
+import com.example.pocketscanner.ui.editor.CropView
 import com.example.pocketscanner.ui.common.rememberFileImage
 import com.example.pocketscanner.ui.theme.LightTableTheme
 import com.example.pocketscanner.ui.theme.Palette
@@ -74,7 +78,6 @@ private fun PageEntity.needsCrop(): Boolean {
 @Composable
 fun ReviewScreen(
     docId: String,
-    onAdjust: (pageId: String) -> Unit,
     onRetake: () -> Unit,
     onSaved: () -> Unit,
     onDiscarded: () -> Unit,
@@ -94,16 +97,22 @@ fun ReviewScreen(
         val pagerState = rememberPagerState(pageCount = { pages.size })
         val current = pages.getOrNull(pagerState.currentPage.coerceAtMost((pages.size - 1).coerceAtLeast(0)))
 
+        val mode by vm.mode.collectAsStateWithLifecycle()
+
         Column(Modifier.fillMaxSize().background(Palette.Table).statusBarsPadding().navigationBarsPadding()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { confirmDiscard = true }) {
                     Icon(Icons.Default.Close, contentDescription = "Discard scans")
                 }
-                Text(
-                    if (pages.isEmpty()) "Review" else "Page ${pagerState.currentPage + 1} of ${pages.size}",
-                    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.weight(1f),
-                )
+                SingleChoiceSegmentedButtonRow(Modifier.weight(1f).padding(horizontal = 8.dp)) {
+                    ReviewMode.entries.forEachIndexed { i, m ->
+                        SegmentedButton(
+                            selected = mode == m,
+                            onClick = { vm.setMode(m) },
+                            shape = SegmentedButtonDefaults.itemShape(i, ReviewMode.entries.size),
+                        ) { Text(if (m == ReviewMode.CORNERS) "Corners" else "Result") }
+                    }
+                }
                 Button(onClick = { vm.save(onSaved) }, enabled = pages.isNotEmpty() && !saving, modifier = Modifier.padding(end = 8.dp)) {
                     if (saving) {
                         CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
@@ -112,6 +121,13 @@ fun ReviewScreen(
                     } else Text("Save")
                 }
             }
+            if (pages.size > 1) {
+                Text(
+                    "Page ${pagerState.currentPage + 1} of ${pages.size}",
+                    style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 4.dp),
+                )
+            }
 
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 if (pages.isEmpty()) {
@@ -119,66 +135,81 @@ fun ReviewScreen(
                 } else {
                     HorizontalPager(state = pagerState, key = { pages[it].id }, modifier = Modifier.fillMaxSize()) { i ->
                         val page = pages[i]
-                        val override = live?.takeIf { it.pageId == page.id && page.version <= it.shownUntilVersion }?.image
-                        PagePreview(docId, page, container.store::proc, override)
+                        if (mode == ReviewMode.CORNERS) {
+                            PageCorners(docId, page, container.store::orig) { q -> vm.setQuad(page.id, q) }
+                        } else {
+                            val override = live?.takeIf { it.pageId == page.id && page.version <= it.shownUntilVersion }?.image
+                            PagePreview(docId, page, container.store::proc, override)
+                        }
                     }
                 }
             }
 
             if (current != null) {
-                if (current.version > 0 && current.needsCrop()) {
+                if (mode == ReviewMode.CORNERS) {
+                    val hint = when {
+                        current.quad.isEmpty() -> "Finding the page…"
+                        current.needsCrop() -> "Couldn't find the page edges. Drag the corners onto the page."
+                        else -> "Drag a corner or edge to adjust."
+                    }
                     Text(
-                        "Couldn't find the page edges. Adjust the corners.",
-                        color = Color(0xFFFFD27A), modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                        hint,
+                        color = if (current.needsCrop() && current.quad.isNotEmpty()) Color(0xFFFFD27A) else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
                         style = MaterialTheme.typography.bodyMedium,
+                        textAlign = TextAlign.Center,
                     )
-                }
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    PageFilter.entries.forEach { f ->
-                        FilterChip(
-                            selected = PageFilter.parse(current.filter) == f,
-                            onClick = { vm.setFilter(current.id, f) },
-                            label = { Text(filterLabel(f)) },
-                        )
-                    }
-                    TextButton(onClick = { vm.applyToAll(PageFilter.parse(current.filter), current.strength) }) {
-                        Text("Apply to all")
-                    }
-                }
-                val filter = PageFilter.parse(current.filter)
-                if (filter != PageFilter.ORIGINAL) {
-                    var value by remember(current.id, current.strength, current.filter) {
-                        mutableStateOf(current.strength.toFloat())
-                    }
-                    val label = if (filter == PageFilter.BW) "Threshold" else "Enhance"
+                } else {
                     Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text(label, style = MaterialTheme.typography.labelLarge)
-                        Slider(
-                            value = value,
-                            onValueChange = {
-                                value = it
-                                vm.previewStrength(current, it.toInt())
-                            },
-                            onValueChangeFinished = { vm.commitStrength(current, value.toInt()) },
-                            valueRange = 0f..100f,
-                            modifier = Modifier.weight(1f).padding(horizontal = 12.dp)
-                                .semantics { contentDescription = "$label amount" },
-                        )
-                        Text("${value.toInt()}", style = MaterialTheme.typography.labelLarge)
+                        PageFilter.entries.forEach { f ->
+                            FilterChip(
+                                selected = PageFilter.parse(current.filter) == f,
+                                onClick = { vm.setFilter(current.id, f) },
+                                label = { Text(filterLabel(f)) },
+                            )
+                        }
+                        TextButton(onClick = { vm.applyToAll(PageFilter.parse(current.filter), current.strength) }) {
+                            Text("Apply to all")
+                        }
+                    }
+                    val filter = PageFilter.parse(current.filter)
+                    if (filter != PageFilter.ORIGINAL) {
+                        var value by remember(current.id, current.strength, current.filter) {
+                            mutableStateOf(current.strength.toFloat())
+                        }
+                        val label = if (filter == PageFilter.BW) "Threshold" else "Enhance"
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(label, style = MaterialTheme.typography.labelLarge)
+                            Slider(
+                                value = value,
+                                onValueChange = {
+                                    value = it
+                                    vm.previewStrength(current, it.toInt())
+                                },
+                                onValueChangeFinished = { vm.commitStrength(current, value.toInt()) },
+                                valueRange = 0f..100f,
+                                modifier = Modifier.weight(1f).padding(horizontal = 12.dp)
+                                    .semantics { contentDescription = "$label amount" },
+                            )
+                            Text("${value.toInt()}", style = MaterialTheme.typography.labelLarge)
+                        }
                     }
                 }
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly,
                 ) {
-                    ActionButton(Icons.Default.Crop, "Adjust corners") { onAdjust(current.id) }
-                    ActionButton(Icons.Default.RotateRight, "Rotate") { vm.rotate(current.id) }
+                    if (mode == ReviewMode.CORNERS) {
+                        ActionButton(Icons.Default.Fullscreen, "Full image") { vm.setQuad(current.id, Quad.full()) }
+                    } else {
+                        ActionButton(Icons.Default.RotateRight, "Rotate") { vm.rotate(current.id) }
+                    }
                     ActionButton(Icons.Default.PhotoCamera, "Retake") { vm.delete(current.id); onRetake() }
                     ActionButton(Icons.Default.Delete, "Delete") { vm.delete(current.id) }
                 }
@@ -204,6 +235,23 @@ fun filterLabel(f: PageFilter) = when (f) {
     PageFilter.GRAY -> "Gray"
     PageFilter.BW -> "B&W"
     PageFilter.ORIGINAL -> "Original"
+}
+
+/** The full photo with the page outline; dragging a handle saves the new corners when the finger lifts. */
+@Composable
+private fun PageCorners(docId: String, page: PageEntity, origFile: (String, String) -> java.io.File, onCommit: (Quad) -> Unit) {
+    val img = rememberFileImage(origFile(docId, page.id), 0, 1600)
+    var local by remember(page.id, page.quad) { mutableStateOf(Quad.parse(page.quad)) }
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        if (img == null) {
+            CircularProgressIndicator()
+        } else {
+            CropView(
+                image = img, quad = local, onQuadChange = { local = it }, modifier = Modifier.fillMaxSize(),
+                onDragFinished = { local?.let(onCommit) },
+            )
+        }
+    }
 }
 
 @Composable
