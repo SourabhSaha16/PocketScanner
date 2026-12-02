@@ -83,22 +83,6 @@ class GeometryTest {
         assertNull(Quad.parse("a,b,c,d,e,f,g,h"))
     }
 
-    @Test fun rotatesNormalizedPointsLikeTheCameraDoes() {
-        val p = Pt(0.2, 0.7)
-        assertEquals(p, Geometry.rotateNormalized(p, 0))
-        // Four quarter turns bring a point back to where it started.
-        var r = p
-        repeat(4) { r = Geometry.rotateNormalized(r, 90) }
-        assertEquals(p.x, r.x, 1e-12); assertEquals(p.y, r.y, 1e-12)
-        val half = Geometry.rotateNormalized(p, 180)
-        assertEquals(0.8, half.x, 1e-12); assertEquals(0.3, half.y, 1e-12)
-        val q90 = Geometry.rotateNormalized(p, 90)
-        assertEquals(0.3, q90.x, 1e-12); assertEquals(0.2, q90.y, 1e-12)
-        // 270 undoes 90.
-        val back = Geometry.rotateNormalized(q90, 270)
-        assertEquals(p.x, back.x, 1e-12); assertEquals(p.y, back.y, 1e-12)
-    }
-
     @Test fun sanitizesFileNames() {
         assertEquals("Scan 2026-12-01 10.24", ShareHelper.sanitize("Scan 2026-12-01 10.24"))
         assertEquals("a_b_c", ShareHelper.sanitize("a/b:c"))

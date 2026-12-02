@@ -26,7 +26,7 @@ import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
 
-data class AddedPage(val pageId: String, val detected: Boolean)
+data class AddedPage(val pageId: String)
 
 /** Single source of truth for documents and pages: database rows, files and background rendering. */
 class ScanRepository(
@@ -90,7 +90,14 @@ class ScanRepository(
     private suspend fun render(pageId: String) {
         val page = dao.page(pageId) ?: return
         val orig = store.decodeSampled(store.orig(page.docId, pageId), MAX_STILL_SIDE) ?: return
-        val quad = Quad.parse(page.quad) ?: Quad.inset()
+        var quad = Quad.parse(page.quad)
+        if (quad == null) {
+            // Corners not found yet (a fresh capture or import): detect them now, in the background.
+            quad = PageRenderer.detect(orig) ?: Quad.inset()
+            val fresh = dao.page(pageId) ?: return
+            val edited = Quad.parse(fresh.quad)
+            if (edited == null) dao.updatePage(fresh.copy(quad = quad.serialize())) else quad = edited
+        }
         val out = PageRenderer.renderFull(orig, quad, page.rotation, PageFilter.parse(page.filter), page.strength)
         orig.recycle()
         try {
@@ -150,13 +157,13 @@ class ScanRepository(
         val s = settings.current()
         val page = PageEntity(
             id = pageId, docId = docId, position = dao.nextPosition(docId),
-            quad = (found ?: Quad.inset()).serialize(), rotation = 0,
+            quad = quad?.serialize().orEmpty(), rotation = 0,
             filter = s.defaultFilter.name, strength = ToneStrength, width = 0, height = 0, version = 0,
         )
         dao.insertPage(page)
         dao.touch(docId, System.currentTimeMillis())
         enqueue(pageId)
-        return AddedPage(pageId, found != null)
+        return AddedPage(pageId)
     }
 
     /** Imports photos picked with the Photo Picker. Returns how many pages were added. */

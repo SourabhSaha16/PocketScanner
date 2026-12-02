@@ -99,6 +99,7 @@ fun DocumentScreen(
     onOpenPage: (pageId: String) -> Unit,
     onAddPages: () -> Unit,
 ) {
+    com.example.pocketscanner.ui.theme.FollowSystemBars()
     val container = rememberContainer()
     val vm: DocumentViewModel = viewModel(
         key = "doc-$docId", factory = viewModelFactory { initializer { DocumentViewModel(container, docId) } },

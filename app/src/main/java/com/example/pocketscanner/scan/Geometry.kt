@@ -116,16 +116,5 @@ object Geometry {
     private fun quadArea(a: Pt, b: Pt, c: Pt, d: Pt): Double =
         abs((a.x * b.y - b.x * a.y) + (b.x * c.y - c.x * b.y) + (c.x * d.y - d.x * c.y) + (d.x * a.y - a.x * d.y)) / 2.0
 
-    /**
-     * Rotates a point in normalized upright-sensor coordinates by the clockwise [degrees]
-     * that CameraX reports (rotationDegrees) to land in upright display coordinates.
-     */
-    fun rotateNormalized(p: Pt, degrees: Int): Pt = when (((degrees % 360) + 360) % 360) {
-        90 -> Pt(1 - p.y, p.x)
-        180 -> Pt(1 - p.x, 1 - p.y)
-        270 -> Pt(p.y, 1 - p.x)
-        else -> p
-    }
-
     fun clamp01(p: Pt) = Pt(p.x.coerceIn(0.0, 1.0), p.y.coerceIn(0.0, 1.0))
 }
