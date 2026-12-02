@@ -30,6 +30,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -44,6 +45,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -83,6 +87,7 @@ fun ReviewScreen(
         )
         val pages by vm.pages.collectAsStateWithLifecycle()
         val saving by vm.saving.collectAsStateWithLifecycle()
+        val live by vm.live.collectAsStateWithLifecycle()
         var confirmDiscard by remember { mutableStateOf(false) }
         BackHandler { confirmDiscard = true }
 
@@ -113,7 +118,9 @@ fun ReviewScreen(
                     Text("No pages yet", Modifier.align(Alignment.Center), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else {
                     HorizontalPager(state = pagerState, key = { pages[it].id }, modifier = Modifier.fillMaxSize()) { i ->
-                        PagePreview(docId, pages[i], container.store::proc)
+                        val page = pages[i]
+                        val override = live?.takeIf { it.pageId == page.id && page.version <= it.shownUntilVersion }?.image
+                        PagePreview(docId, page, container.store::proc, override)
                     }
                 }
             }
@@ -139,6 +146,31 @@ fun ReviewScreen(
                     }
                     TextButton(onClick = { vm.applyToAll(PageFilter.parse(current.filter), current.strength) }) {
                         Text("Apply to all")
+                    }
+                }
+                val filter = PageFilter.parse(current.filter)
+                if (filter != PageFilter.ORIGINAL) {
+                    var value by remember(current.id, current.strength, current.filter) {
+                        mutableStateOf(current.strength.toFloat())
+                    }
+                    val label = if (filter == PageFilter.BW) "Threshold" else "Enhance"
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(label, style = MaterialTheme.typography.labelLarge)
+                        Slider(
+                            value = value,
+                            onValueChange = {
+                                value = it
+                                vm.previewStrength(current, it.toInt())
+                            },
+                            onValueChangeFinished = { vm.commitStrength(current, value.toInt()) },
+                            valueRange = 0f..100f,
+                            modifier = Modifier.weight(1f).padding(horizontal = 12.dp)
+                                .semantics { contentDescription = "$label amount" },
+                        )
+                        Text("${value.toInt()}", style = MaterialTheme.typography.labelLarge)
                     }
                 }
                 Row(
@@ -175,8 +207,11 @@ fun filterLabel(f: PageFilter) = when (f) {
 }
 
 @Composable
-private fun PagePreview(docId: String, page: PageEntity, procFile: (String, String) -> java.io.File) {
-    val img = rememberFileImage(if (page.version > 0) procFile(docId, page.id) else null, page.version, 1600)
+private fun PagePreview(
+    docId: String, page: PageEntity, procFile: (String, String) -> java.io.File, override: ImageBitmap?,
+) {
+    val rendered = rememberFileImage(if (page.version > 0) procFile(docId, page.id) else null, page.version, 1600)
+    val img = override ?: rendered
     Box(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
         if (img != null) {
             Image(

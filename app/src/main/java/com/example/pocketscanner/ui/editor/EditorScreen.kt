@@ -120,7 +120,7 @@ fun EditorScreen(docId: String, pageId: String, startInCrop: Boolean, onClose: (
                     }
                     if (s.filter != PageFilter.ORIGINAL) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("Strength", style = MaterialTheme.typography.labelLarge)
+                            Text(if (s.filter == PageFilter.BW) "Threshold" else "Enhance", style = MaterialTheme.typography.labelLarge)
                             Slider(
                                 value = s.strength.toFloat(),
                                 onValueChange = { vm.setStrength(it.toInt()) },

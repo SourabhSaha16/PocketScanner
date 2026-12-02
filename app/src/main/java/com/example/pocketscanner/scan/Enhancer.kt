@@ -69,14 +69,17 @@ object Enhancer {
         }
     }
 
-    /**
-     * Writes ARGB pixels for [filter]. [raw] is used for ORIGINAL, [normalized] for everything else;
-     * pass whichever the filter needs (the other may be null).
-     */
+    /** Which source images [filter] needs at [strength]: (raw, normalized). */
+    fun needs(filter: PageFilter, strength: Int): Pair<Boolean, Boolean> = when (filter) {
+        PageFilter.ORIGINAL -> true to false
+        PageFilter.BW -> false to true
+        PageFilter.MAGIC, PageFilter.GRAY -> (ToneCurves.normalizeMix(strength) < 1f) to true
+    }
+
+    /** Writes ARGB pixels for [filter]; pass the sources [needs] asks for (the others may be null). */
     fun render(raw: Rgb8?, normalized: Rgb8?, filter: PageFilter, strength: Int, out: IntArray) {
-        val src = (if (filter == PageFilter.ORIGINAL) raw else normalized)
-            ?: error("missing source for $filter")
-        ToneCurves.apply(src.data, src.pixels, filter, strength, out)
+        val size = normalized ?: raw ?: error("missing source for $filter")
+        ToneCurves.apply(raw?.data, normalized?.data, size.pixels, filter, strength, out)
     }
 
     private fun toRgb(mat: Mat): Mat = when (mat.channels()) {
