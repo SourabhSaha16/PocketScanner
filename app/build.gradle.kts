@@ -39,7 +39,8 @@ android {
             if (releaseKeystore != null) signingConfig = signingConfigs.getByName("release")
             optimization {
                 enable = true
-                packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
+                // Leave kotlin.** and kotlinx.** untouched: renaming them breaks cross-package inheritance at runtime.
+                packageScope = setOf("androidx.**", "com.example.pocketscanner.**")
             }
         }
     }
