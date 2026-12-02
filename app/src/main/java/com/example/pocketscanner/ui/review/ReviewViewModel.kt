@@ -6,12 +6,22 @@ import com.example.pocketscanner.AppContainer
 import com.example.pocketscanner.data.db.DocumentEntity
 import com.example.pocketscanner.data.db.PageEntity
 import com.example.pocketscanner.scan.PageFilter
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import com.example.pocketscanner.data.PreviewPipeline
+import com.example.pocketscanner.scan.Quad
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** A screen-resolution render shown while the Enhance slider moves, until the full render lands. */
+data class LivePreview(val pageId: String, val image: ImageBitmap, val shownUntilVersion: Int)
 
 class ReviewViewModel(private val c: AppContainer, val docId: String) : ViewModel() {
     private val repo = c.repository
@@ -25,14 +35,59 @@ class ReviewViewModel(private val c: AppContainer, val docId: String) : ViewMode
     val saving = MutableStateFlow(false)
 
     fun setFilter(pageId: String, filter: PageFilter) {
+        live.value = null
         viewModelScope.launch { repo.updatePageEdit(pageId, filter = filter) }
+    }
+
+    // ---- Enhance slider ----------------------------------------------------------------------
+
+    val live = MutableStateFlow<LivePreview?>(null)
+    private val requests = MutableStateFlow<Pair<PageEntity, Int>?>(null)
+    private var pipeline: PreviewPipeline? = null
+    private var pipelinePageId: String? = null
+
+    init {
+        // StateFlow keeps only the newest slider value, so a slow render never builds a backlog.
+        viewModelScope.launch(Dispatchers.Default) {
+            requests.filterNotNull().collect { (page, strength) ->
+                val p = pipelineFor(page) ?: return@collect
+                p.prepare(Quad.parse(page.quad) ?: Quad.inset(), page.rotation)
+                val bmp = p.render(PageFilter.parse(page.filter), strength)
+                live.value = LivePreview(page.id, bmp.asImageBitmap(), page.version)
+            }
+        }
+    }
+
+    private suspend fun pipelineFor(page: PageEntity): PreviewPipeline? {
+        if (pipelinePageId == page.id) pipeline?.let { return it }
+        pipeline?.release(); pipeline = null; pipelinePageId = null
+        val bmp = withContext(Dispatchers.IO) {
+            repo.store.decodeSampled(repo.store.orig(docId, page.id), PREVIEW_SIDE)
+        } ?: return null
+        return PreviewPipeline(bmp).also { pipeline = it; pipelinePageId = page.id }
+    }
+
+    /** Called while dragging: re-renders a screen-size preview only. */
+    fun previewStrength(page: PageEntity, strength: Int) { requests.value = page to strength }
+
+    /** Called when the slider is released: saves the value and queues the full-resolution render. */
+    fun commitStrength(page: PageEntity, strength: Int) {
+        requests.value = page to strength
+        viewModelScope.launch { repo.updatePageEdit(page.id, strength = strength) }
+    }
+
+    override fun onCleared() {
+        pipeline?.release()
     }
 
     fun applyToAll(filter: PageFilter, strength: Int) {
         viewModelScope.launch { repo.applyFilterToAll(docId, filter, strength) }
     }
 
-    fun rotate(pageId: String) { viewModelScope.launch { repo.rotatePage(pageId) } }
+    fun rotate(pageId: String) {
+        live.value = null
+        viewModelScope.launch { repo.rotatePage(pageId) }
+    }
 
     fun delete(pageId: String) {
         c.session.addedPageIds.remove(pageId)
@@ -64,5 +119,9 @@ class ReviewViewModel(private val c: AppContainer, val docId: String) : ViewMode
             c.session.reset()
             onDone()
         }
+    }
+
+    private companion object {
+        const val PREVIEW_SIDE = 1600
     }
 }

@@ -38,6 +38,37 @@ class ToneCurvesTest {
         assertEquals(0xFF, out[0] ushr 24)
     }
 
+    @Test fun magicAtZeroIsTheUntouchedPhoto() {
+        val raw = rgb(180, 120, 60, 30, 40, 50)
+        val norm = rgb(255, 255, 255, 0, 0, 0)
+        val out = IntArray(2)
+        ToneCurves.apply(raw, norm, 2, PageFilter.MAGIC, 0, out)
+        assertEquals(180, red(out[0])); assertEquals(120, green(out[0])); assertEquals(60, blue(out[0]))
+        assertEquals(30, red(out[1])); assertEquals(40, green(out[1])); assertEquals(50, blue(out[1]))
+    }
+
+    @Test fun normalizationBlendsInOverTheFirstHalf() {
+        assertEquals(0f, ToneCurves.normalizeMix(0), 1e-6f)
+        assertEquals(0.5f, ToneCurves.normalizeMix(25), 1e-6f)
+        assertEquals(1f, ToneCurves.normalizeMix(50), 1e-6f)
+        assertEquals(1f, ToneCurves.normalizeMix(100), 1e-6f)
+        // Above 50 only the normalized image is read, so raw may be absent.
+        val out = IntArray(1)
+        ToneCurves.apply(null, rgb(255, 255, 255), 1, PageFilter.MAGIC, 70, out)
+        assertEquals(255, red(out[0]))
+    }
+
+    @Test fun magicNeverBoostsSaturation() {
+        // A coloured stamp / highlighter pixel: its spread between channels must not grow at any strength.
+        val px = rgb(200, 90, 60)
+        for (s in listOf(0, 25, 50, 75, 100)) {
+            val out = IntArray(1)
+            ToneCurves.apply(px, 1, PageFilter.MAGIC, s, out)
+            val spread = maxOf(red(out[0]), green(out[0]), blue(out[0])) - minOf(red(out[0]), green(out[0]), blue(out[0]))
+            assertTrue("s=$s spread=$spread", spread <= 200 - 60 + 1)
+        }
+    }
+
     @Test fun grayOutputHasEqualChannels() {
         val out = IntArray(1)
         ToneCurves.apply(rgb(200, 120, 40), 1, PageFilter.GRAY, 50, out)

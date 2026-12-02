@@ -37,9 +37,10 @@ object PageRenderer {
         val warped = Warper.warp(src, quad, Warper.FULL_RES_MAX_SIDE, rotation)
         src.release()
         try {
-            val raw = if (filter == PageFilter.ORIGINAL) Enhancer.rgbOf(warped) else null
-            val norm = if (filter != PageFilter.ORIGINAL) Enhancer.normalize(warped) else null
-            val size = (raw ?: norm)!!
+            val (needRaw, needNorm) = Enhancer.needs(filter, strength)
+            val raw = if (needRaw) Enhancer.rgbOf(warped) else null
+            val norm = if (needNorm) Enhancer.normalize(warped) else null
+            val size = (norm ?: raw)!!
             val argb = IntArray(size.pixels)
             Enhancer.render(raw, norm, filter, strength, argb)
             return argbBitmap(size.width, size.height, argb)
@@ -51,7 +52,7 @@ object PageRenderer {
 
 /**
  * Screen-resolution preview used by the editor. Caches the warped pixels (and the normalized
- * copy) for the current quad + rotation, so moving the Strength slider only re-runs the cheap
+ * copy) for the current quad + rotation, so moving the Enhance slider only re-runs the cheap
  * tone curve (design doc 4.5 / 4.6).
  */
 class PreviewPipeline(private val source: Bitmap, private val maxSide: Int = 1200) {
@@ -76,14 +77,12 @@ class PreviewPipeline(private val source: Bitmap, private val maxSide: Int = 120
     @Synchronized
     fun render(filter: PageFilter, strength: Int): Bitmap {
         val warped = warpedMat ?: error("prepare() first")
-        if (filter == PageFilter.ORIGINAL) {
-            if (raw == null) raw = Enhancer.rgbOf(warped)
-        } else if (norm == null) {
-            norm = Enhancer.normalize(warped)
-        }
-        val size = (if (filter == PageFilter.ORIGINAL) raw else norm)!!
+        val (needRaw, needNorm) = Enhancer.needs(filter, strength)
+        if (needRaw && raw == null) raw = Enhancer.rgbOf(warped)
+        if (needNorm && norm == null) norm = Enhancer.normalize(warped)
+        val size = (if (needNorm) norm else raw)!!
         if (argb.size != size.pixels) argb = IntArray(size.pixels)
-        Enhancer.render(raw, norm, filter, strength, argb)
+        Enhancer.render(if (needRaw) raw else null, if (needNorm) norm else null, filter, strength, argb)
         return PageRenderer.argbBitmap(size.width, size.height, argb)
     }
 
