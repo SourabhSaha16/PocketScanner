@@ -25,7 +25,7 @@ object PageRenderer {
         val gray = Mat()
         try {
             Imgproc.cvtColor(rgba, gray, Imgproc.COLOR_RGBA2GRAY)
-            return QuadDetector.detectQuad(gray)
+            return QuadDetector.detectQuad(gray, rgba)
         } finally {
             rgba.release(); gray.release()
         }

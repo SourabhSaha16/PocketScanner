@@ -86,6 +86,50 @@ object SyntheticScenes {
         return Scene(name, bmp, corners)
     }
 
+    /**
+     * A product-box panel on light wood, modelled on a real photo the old detector got wrong: the cream panel
+     * has almost the same brightness as the wood (it differs mainly in colour), orange bands top and bottom,
+     * and a pale container cut off by the left frame edge, which has crisp edges of its own.
+     */
+    fun boxOnWood(): Scene {
+        val bmp = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(Color.rgb(200, 172, 136))
+        val rnd = Random(99)
+        val grain = Paint()
+        repeat(1400) {
+            grain.color = Color.argb(25 + rnd.nextInt(25), 120 + rnd.nextInt(40), 90 + rnd.nextInt(30), 60)
+            val x = rnd.nextInt(W).toFloat(); val y = rnd.nextInt(H).toFloat()
+            c.drawRect(x, y, x + 20 + rnd.nextInt(80), y + 2 + rnd.nextInt(3), grain)
+        }
+        // The decoy: a pale container running off the left edge.
+        c.drawRect(0f, 380f, 300f, 980f, Paint().apply { color = Color.rgb(232, 230, 228) })
+        c.drawRect(0f, 380f, 300f, 980f, Paint().apply { color = Color.rgb(90, 90, 95); style = Paint.Style.STROKE; strokeWidth = 6f })
+
+        val pw = 700; val ph = 1100
+        val panel = Bitmap.createBitmap(pw, ph, Bitmap.Config.ARGB_8888)
+        val pc = Canvas(panel)
+        pc.drawColor(Color.rgb(196, 182, 168))   // cream: about the wood's brightness, but bluer
+        val orange = Paint().apply { color = Color.rgb(222, 140, 40) }
+        pc.drawRect(0f, 0f, pw.toFloat(), 150f, orange)
+        pc.drawRect(0f, ph - 260f, pw.toFloat(), ph.toFloat(), orange)
+        val ink = Paint().apply { color = Color.rgb(30, 30, 30) }
+        pc.drawRect(60f, 200f, 420f, 640f, Paint().apply { color = Color.rgb(30, 30, 30); style = Paint.Style.STROKE; strokeWidth = 5f })
+        var y = 230f
+        while (y < 620f) { pc.drawRect(75f, y, 75f + 180 + rnd.nextInt(150), y + 12f, ink); y += 30f }
+        y = 680f
+        while (y < ph - 300f) { pc.drawRect(70f, y, 70f + 200 + rnd.nextInt(250), y + 10f, ink); y += 26f }
+
+        val corners = q(0.40, 0.12, 0.66, 0.11, 0.67, 0.93, 0.42, 0.94)
+        val dst = floatArrayOf(
+            corners.tl.x.toFloat() * W, corners.tl.y.toFloat() * H, corners.tr.x.toFloat() * W, corners.tr.y.toFloat() * H,
+            corners.br.x.toFloat() * W, corners.br.y.toFloat() * H, corners.bl.x.toFloat() * W, corners.bl.y.toFloat() * H,
+        )
+        val src = floatArrayOf(0f, 0f, pw.toFloat(), 0f, pw.toFloat(), ph.toFloat(), 0f, ph.toFloat())
+        c.drawBitmap(panel, Matrix().apply { setPolyToPoly(src, 0, dst, 0, 4) }, Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))
+        return Scene("box on wood", bmp, corners)
+    }
+
     private fun q(a: Double, b: Double, c: Double, d: Double, e: Double, f: Double, g: Double, h: Double) =
         Quad(Pt(a, b), Pt(c, d), Pt(e, f), Pt(g, h))
 
