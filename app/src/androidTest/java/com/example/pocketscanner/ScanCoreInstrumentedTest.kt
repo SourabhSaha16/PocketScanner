@@ -44,6 +44,15 @@ class ScanCoreInstrumentedTest {
         assertTrue("only $good of 15 scenes within 2% of the diagonal", good >= 12)
     }
 
+    @Test fun findsAColouredPanelThatMatchesTheBackgroundsBrightness() {
+        val s = SyntheticScenes.boxOnWood()
+        val q = PageRenderer.detect(s.bitmap)
+        assertNotNull("box panel not found", q)
+        val err = cornerError(q!!, s.corners, s.bitmap.width, s.bitmap.height)
+        Log.i("ScanCoreTest", "box on wood: %.2f%%".format(err * 100))
+        assertTrue("box panel corners off by %.2f%% of the diagonal".format(err * 100), err <= 0.02)
+    }
+
     @Test fun magicFilterWhitensPaperAndKeepsTextDark() {
         // A shadowed page: the left side is much darker than the right.
         val scene = SyntheticScenes.scene("shadow", SyntheticScenes.Desk.GRAY, Quad.parse("0.2,0.1,0.8,0.1,0.8,0.9,0.2,0.9")!!, shadow = true)
