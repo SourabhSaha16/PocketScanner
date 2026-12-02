@@ -6,7 +6,16 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.drag
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.systemGestures
+import androidx.compose.foundation.systemGestureExclusion
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,22 +51,53 @@ private const val LOUPE_ZOOM = 2.5f
 /**
  * The original photo with four draggable corner handles plus four edge-midpoint handles that move
  * a whole edge. While dragging, a magnifier loupe shows in the opposite top corner.
+ *
+ * Only a drag that starts on a handle is taken; any other drag is left to the parent (a pager can
+ * still swipe between pages). The photo is laid out clear of the system's edge-swipe zones, so a
+ * handle at the image border never triggers Back or app switching. [quad] may be null while the
+ * corners are still being found: the photo shows without handles.
  */
 @Composable
-fun CropView(image: ImageBitmap, quad: Quad, onQuadChange: (Quad) -> Unit, modifier: Modifier = Modifier) {
+fun CropView(
+    image: ImageBitmap,
+    quad: Quad?,
+    onQuadChange: (Quad) -> Unit,
+    modifier: Modifier = Modifier,
+    onDragFinished: () -> Unit = {},
+) {
     val density = LocalDensity.current
     val currentQuad by rememberUpdatedState(quad)
     val currentOnChange by rememberUpdatedState(onQuadChange)
+    val currentOnFinished by rememberUpdatedState(onDragFinished)
     var active by remember { mutableStateOf<Int?>(null) }
+    // Where this view sits on screen, to know how much of it overlaps the edge-swipe zones.
+    var left by remember { mutableStateOf(0f) }
+    var right by remember { mutableStateOf(0f) }
+    val gestures = WindowInsets.systemGestures
+    val layoutDirection = LocalLayoutDirection.current
+    val screenW = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width.toFloat()
 
-    BoxWithConstraints(modifier.semantics { contentDescription = "Crop editor. Drag the corner handles." }) {
+    BoxWithConstraints(
+        modifier
+            .onGloballyPositioned { val b = it.boundsInRoot(); left = b.left; right = b.right }
+            .semantics { contentDescription = "Crop editor. Drag the corner handles." },
+    ) {
         val boxW = constraints.maxWidth.toFloat()
         val boxH = constraints.maxHeight.toFloat()
-        val scale = min(boxW / image.width, boxH / image.height)
+        // Keep handles (drawn up to ~13 dp beyond the image) out of the left/right gesture zones.
+        val handleReach = with(density) { 16.dp.toPx() }
+        val zoneL = gestures.getLeft(density, layoutDirection).toFloat()
+        val zoneR = gestures.getRight(density, layoutDirection).toFloat()
+        val padL = max(handleReach, zoneL - left + handleReach)
+        val padR = max(handleReach, zoneR - (screenW - right) + handleReach)
+        val padV = handleReach
+        val availW = (boxW - padL - padR).coerceAtLeast(1f)
+        val availH = (boxH - 2 * padV).coerceAtLeast(1f)
+        val scale = min(availW / image.width, availH / image.height)
         val iw = image.width * scale
         val ih = image.height * scale
-        val ox = (boxW - iw) / 2f
-        val oy = (boxH - ih) / 2f
+        val ox = padL + (availW - iw) / 2f
+        val oy = padV + (availH - ih) / 2f
         // 48 dp touch targets.
         val hitRadius = with(density) { 24.dp.toPx() }
 
@@ -69,25 +109,33 @@ fun CropView(image: ImageBitmap, quad: Quad, onQuadChange: (Quad) -> Unit, modif
 
         Canvas(
             Modifier.fillMaxSize().pointerInput(iw, ih, ox, oy) {
-                detectDragGestures(
-                    onDragStart = { pos ->
-                        val hs = handles(currentQuad)
-                        val best = hs.indices.minByOrNull { hypot(hs[it].x - pos.x, hs[it].y - pos.y) }
-                        active = best?.takeIf { hypot(hs[it].x - pos.x, hs[it].y - pos.y) <= hitRadius * 1.6f }
-                    },
-                    onDragEnd = { active = null },
-                    onDragCancel = { active = null },
-                    onDrag = { change, drag ->
-                        change.consume()
-                        active?.let { currentOnChange(moveHandle(currentQuad, it, drag.x / iw, drag.y / ih)) }
-                    },
-                )
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val q0 = currentQuad ?: return@awaitEachGesture
+                    val hs = handles(q0)
+                    val best = hs.indices.minByOrNull { hypot(hs[it].x - down.position.x, hs[it].y - down.position.y) }
+                        ?.takeIf { hypot(hs[it].x - down.position.x, hs[it].y - down.position.y) <= hitRadius * 1.6f }
+                        ?: return@awaitEachGesture // not on a handle: leave the gesture to the parent
+                    down.consume()
+                    active = best
+                    try {
+                        drag(down.id) { change ->
+                            val d = change.position - change.previousPosition
+                            change.consume()
+                            currentQuad?.let { currentOnChange(moveHandle(it, best, d.x / iw, d.y / ih)) }
+                        }
+                    } finally {
+                        active = null
+                        currentOnFinished()
+                    }
+                }
             },
         ) {
             drawImage(
                 image, dstOffset = IntOffset(ox.roundToInt(), oy.roundToInt()),
                 dstSize = IntSize(iw.roundToInt(), ih.roundToInt()),
             )
+            val quad = quad ?: return@Canvas
             val pts = quad.points.map(::toView)
             val path = Path().apply {
                 moveTo(pts[0].x, pts[0].y)
@@ -104,9 +152,23 @@ fun CropView(image: ImageBitmap, quad: Quad, onQuadChange: (Quad) -> Unit, modif
             }
         }
 
+        // Also ask the system not to treat a swipe that starts on a handle as Back.
+        val q = quad
+        if (q != null) {
+            val side = with(density) { 48.dp.toPx() }
+            handles(q).forEach { h ->
+                Box(
+                    Modifier
+                        .offset { IntOffset((h.x - side / 2).roundToInt(), (h.y - side / 2).roundToInt()) }
+                        .size(48.dp)
+                        .systemGestureExclusion(),
+                )
+            }
+        }
+
         val a = active
-        if (a != null) {
-            val hp = handles(quad)[a]
+        if (a != null && q != null) {
+            val hp = handles(q)[a]
             // Show the loupe in the opposite top corner so the finger never covers it.
             val align = if (hp.x < boxW / 2f) Alignment.TopEnd else Alignment.TopStart
             Loupe(

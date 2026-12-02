@@ -20,6 +20,9 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/** Corners: the full photo with draggable corners. Result: the flattened page with filters. */
+enum class ReviewMode { CORNERS, RESULT }
+
 /** A screen-resolution render shown while the Enhance slider moves, until the full render lands. */
 data class LivePreview(val pageId: String, val image: ImageBitmap, val shownUntilVersion: Int)
 
@@ -30,6 +33,16 @@ class ReviewViewModel(private val c: AppContainer, val docId: String) : ViewMode
         repo.pages(docId).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val document: StateFlow<DocumentEntity?> =
         repo.document(docId).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** Opens on Corners so the detected outline can be checked on the full photo right after capture. */
+    val mode = MutableStateFlow(ReviewMode.CORNERS)
+    fun setMode(m: ReviewMode) { mode.value = m }
+
+    /** Saves new corners and queues the page to be flattened again. */
+    fun setQuad(pageId: String, quad: Quad) {
+        live.value = null
+        viewModelScope.launch { repo.updatePageEdit(pageId, quad = quad) }
+    }
 
     /** True while Save is waiting for unfinished pages. */
     val saving = MutableStateFlow(false)
