@@ -80,7 +80,6 @@ private fun AppNav(nav: NavHostController) {
             val docId = entry.arguments!!.getString("docId")!!
             ReviewScreen(
                 docId = docId,
-                onAdjust = { pageId -> nav.navigate(Routes.editor(docId, pageId, crop = true)) },
                 onRetake = { nav.navigate(Routes.camera(docId, fromReview = true)) },
                 onSaved = {
                     nav.navigate(Routes.document(docId)) { popUpTo(Routes.LIBRARY) }
